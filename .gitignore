@@ -1,7 +1,5 @@
-*.swp
 *~
 .DS_Store
-*.iml
-*.idea
+*.*
 zcertificate
 data/
