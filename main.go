@@ -27,13 +27,13 @@ var ( //flags
 )
 
 func init() {
-	flag.StringVar(&inPath, "input-file", "", "File path for the input certificate(s).")
-	flag.StringVar(&outPath, "output-file", "-", "File path for the output JSON.")
-	flag.BoolVar(&prettyPrint, "list-lints-json", false, "Use this flag to print supported lints in JSON format, one per line")
-	flag.IntVar(&numCertThreads, "cert-threads", 1, "Use this flag to specify the number of threads in -threads mode.  This has no effect otherwise.")
-	flag.IntVar(&numProcs, "procs", 0, "Use this flag to specify the number of processes to run on.")
-	flag.IntVar(&channelSize, "channel-size", 1000, "Use this flag to specify the number of values in the buffered channel.")
-	flag.BoolVar(&crashIfParseFail, "fatal-parse-errors", false, "Fatally crash if a certificate cannot be parsed. Log by default.")
+	flag.StringVar(&inPath, "input-file", "-", "Specifies file path for the input certificate(s).")
+	flag.StringVar(&outPath, "output-file", "-", "Specifies file path for the output JSON.")
+	flag.BoolVar(&prettyPrint, "list-lints-json", false, "Prints supported lints in JSON format, one per line")
+	flag.IntVar(&numCertThreads, "threads", 1, "Specifies number of threads in -threads mode. Default is 1.")
+	flag.IntVar(&numProcs, "procs", 0, "Specifies number of processes to run on. Default is 0, meaning keep it the same as previously set")
+	flag.IntVar(&channelSize, "channel-size", 1000, "Specifies number of values in the buffered channel. Default is 1000")
+	flag.BoolVar(&crashIfParseFail, "fatal-parse-errors", false, "Fatally crashes if a certificate cannot be parsed. Log by default.")
 	flag.StringVar(&format, "format", "pem", "one of {pem, base64}")
 	flag.Parse()
 }
@@ -49,9 +49,9 @@ func scannerSplitPEM(data []byte, atEOF bool) (int, []byte, error) {
 
 func appendZLintToCertificate(cert *x509.Certificate, lintResult *lints.LintReport) ([]byte, error){
 	return json.Marshal(struct {
-		Raw	[]byte		   `json:"raw"`
-		Parsed  *x509.Certificate  `json:"parsed"`
-		ZLint	*lints.LintReport  `json:"zlint"`
+		Raw	[]byte		   `json:"raw,omitempty"`
+		Parsed  *x509.Certificate  `json:"parsed,omitempty"`
+		ZLint	*lints.LintReport  `json:"zlint,omitempty"`
 	}{
 		Raw:	cert.Raw,
 		Parsed:	cert,
@@ -60,15 +60,14 @@ func appendZLintToCertificate(cert *x509.Certificate, lintResult *lints.LintRepo
 }
 
 func ProcessCertificate(in <-chan []byte, out chan<- []byte, wg *sync.WaitGroup) {
-	log.Info("Processing certificates...")
 	defer wg.Done()
 	for raw := range in {
 		parsed, err := x509.ParseCertificate(raw)
 		if err != nil { //could not parse
 			if crashIfParseFail {
-				log.Fatalf("could not parse certificate with error: %v", err)
+				log.Fatalf("could not parse certificate with error: %s", err)
 			} else {
-				log.Warnf("could not parse certificate with error: %v", err)
+				log.Warnf("could not parse certificate with error: %s", err)
 			}
 		} else { //parsed
 			zlintResult := zlint.ZLintResultTestHandler(parsed)
@@ -91,7 +90,7 @@ func ReadCertificatePEM(out chan<- []byte, filename string, wg *sync.WaitGroup) 
 		for scanner.Scan() {
 			certBytes, _ := pem.Decode(scanner.Bytes())
 			if certBytes == nil {
-				log.Warnf("could not correctly decode PEM input file: %v", err)
+				log.Warnf("could not correctly decode PEM input file: %s", err)
 				continue
 			}
 			out <- certBytes.Bytes
@@ -108,7 +107,7 @@ func ReadCertificateBase64(out chan<- []byte, filename string, wg *sync.WaitGrou
 		for scanner.Scan() {
 			certBytes, err := base64.StdEncoding.DecodeString(scanner.Text())
 			if err != nil {
-				log.Warnf("could not correctly decode b64 input file: %v", err)
+				log.Warnf("could not correctly decode b64 input file: %s", err)
 				continue
 			}
 			out <- certBytes
@@ -166,7 +165,7 @@ func main() {
 	} else if format == "base64" {
 		go ReadCertificateBase64(certs, inPath, &readerWG)
 	} else {
-		log.Fatalf("invalid --format: provides %s", format)
+		log.Fatalf("invalid --format: provided %s", format)
 	}
 
 	go WriteOutput(jsonOut, outPath, &writerWG)
